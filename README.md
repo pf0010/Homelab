@@ -14,26 +14,26 @@ flowchart TB
     ts["Tailscale<br/>(owner + invited family)"]
     cf["Cloudflare DNS<br/>(ACME DNS-01 only)"]
 
-    subgraph lan["Home network 192.168.1.0/24"]
-        router["GL.iNet Flint 2 · .1<br/>DHCP, guest Wi-Fi, fallback AdGuard"]
+    subgraph lan["Home LAN (one flat subnet)"]
+        router["GL.iNet Flint 2<br/>DHCP, guest Wi-Fi, fallback AdGuard"]
         guest["Guest Wi-Fi<br/>(isolated zone)"]
 
-        subgraph pve["Proxmox VE host · .10 · i7-8700, 48 GB"]
-            truenas["VM 102 TrueNAS · .22<br/>SATA controller passthrough<br/>pools: tank (12 TB), repl (14 TB, USB)"]
-            docker["VM 100 Docker · .20<br/>app containers · Caddy · Tailscale subnet router"]
-            jelly["CT 101 Jellyfin · .21<br/>iGPU Quick Sync"]
-            adguard["CT 104 AdGuard Home · .24<br/>DNS filter + *.domain rewrites"]
-            monitor["CT 105 Uptime Kuma + ntfy · .25"]
-            gw["CT 106 Family gateway · .27<br/>Caddy, 8 shared names only"]
+        subgraph pve["Proxmox VE host · i7-8700, 48 GB"]
+            truenas["VM 102 TrueNAS<br/>SATA controller passthrough<br/>pools: tank (12 TB), repl (14 TB, USB)"]
+            docker["VM 100 Docker<br/>app containers · Caddy · Tailscale subnet router"]
+            jelly["CT 101 Jellyfin<br/>iGPU Quick Sync"]
+            adguard["CT 104 AdGuard Home<br/>DNS filter + *.domain rewrites"]
+            monitor["CT 105 Uptime Kuma + ntfy"]
+            gw["CT 106 Family gateway<br/>Caddy, 7 shared names only"]
             usb[("usb-backup 2 TB<br/>nightly vzdump")]
         end
     end
 
     internet --- router
     router --- pve
-    guest -- "TCP 80/443 to .27 only" --> gw
+    guest -- "TCP 80/443 to the gateway only" --> gw
     ts -- "owner: whole subnet" --> docker
-    ts -- "family: .27 + DNS only" --> gw
+    ts -- "family: gateway + DNS only" --> gw
     docker -- "NFS /data" --> truenas
     jelly -- "NFS, read-only" --> truenas
     gw --> jelly
@@ -46,6 +46,23 @@ flowchart TB
 
 More detail: [architecture](docs/architecture.md) · [network and DNS](docs/network.md) · [storage and backups](docs/storage-and-backups.md) · [monitoring](docs/monitoring.md) · [Wake-on-LAN](docs/wake-on-lan.md)
 
+## Network layout
+
+| Zone | What's in it | Can reach |
+| --- | --- | --- |
+| **Home LAN** (one /24) | Router, the Proxmox host and every guest on fixed addresses below the DHCP pool, household devices | Everything on the LAN; each app still has its own login |
+| **Guest Wi-Fi** (its own firewall zone) | Visitors' phones and laptops | The internet, plus the family gateway on TCP 80/443 (one firewall rule). Nothing else on the LAN |
+| **Tailscale: owner** | My devices, away from home | The whole LAN, through the Docker VM acting as subnet router |
+| **Tailscale: family** (invited users) | Family members' devices | The family gateway on TCP 80/443 and AdGuard Home for DNS. Nothing else |
+| **Internet, inbound** | | Nothing: no port forwards, UPnP off, no public DNS records for the house |
+
+Traffic to the web UIs goes through one of two Caddy reverse proxies, each with its own wildcard certificate:
+
+- **Main Caddy** (Docker VM) serves the admin and personal tools: Proxmox, TrueNAS, AdGuard Home, Uptime Kuma, ntfy, Vaultwarden, Homepage, Dockge, UpSnap and the router. Only the owner can reach it.
+- **Family gateway** (CT 106) serves only the shared apps: Jellyfin, books, audiobooks, music, retro games, recipes and a start page. It has its own address, so one Tailscale grant and one firewall rule can open it without opening anything else ([ADR 0004](docs/decisions/0004-family-gateway.md)).
+
+AdGuard Home answers `*.<domain>` with the main Caddy and the shared names with the gateway, so the same names work at home, on the guest Wi-Fi and over Tailscale. Exact addresses live in the config files ([compose stack](docker-vm/), [Caddyfiles](docker-vm/caddy/Caddyfile), [Tailscale policy](tailscale/policy.example.hujson)).
+
 ## Hardware
 
 | Part | What | Notes |
@@ -56,19 +73,17 @@ More detail: [architecture](docs/architecture.md) · [network and DNS](docs/netw
 | Backups | 2 TB HDD in a USB dock, on the Proxmox host | Nightly guest backups |
 | Router | GL.iNet Flint 2 (OpenWrt) | Guest Wi-Fi zone, DHCP, fallback DNS filter |
 
-About $1,000 in parts, most of it the two refurbished drives.
-
 ## What runs where
 
 | Guest | Runs |
 | --- | --- |
-| **Proxmox host** (.10) | Hypervisor; nightly `vzdump` of every guest to `usb-backup` |
-| **VM 102 TrueNAS** (.22) | ZFS pool `tank` (datasets for media, important files and admin scripts), pool `repl`, NFS and SMB shares, snapshots, scrubs, SMART tests |
-| **VM 100 Docker** (.20) | [The compose stack](docker-vm/): Calibre-Web Automated, Audiobookshelf, Navidrome, RomM + MariaDB, Mealie, Vaultwarden, Homepage, UpSnap, Diun, a read-only Docker socket proxy, Caddy; Tailscale subnet router |
-| **CT 101 Jellyfin** (.21) | Media server with Intel Quick Sync (iGPU passed into an unprivileged LXC) |
-| **CT 104 AdGuard Home** (.24) | Network-wide DNS filtering; split-horizon names for the lab |
-| **CT 105 Monitor** (.25) | Uptime Kuma checks and ntfy push alerts to my phone |
-| **CT 106 Family gateway** (.27) | [Second Caddy](family-gateway/) serving only the apps shared with family and guests |
+| **Proxmox host** | Hypervisor; nightly `vzdump` of every guest to `usb-backup` |
+| **VM 102 TrueNAS** | ZFS pool `tank` (datasets for media, important files and admin scripts), pool `repl`, NFS and SMB shares, snapshots, scrubs, SMART tests |
+| **VM 100 Docker** | [The compose stack](docker-vm/): Calibre-Web Automated, Audiobookshelf, Navidrome, RomM + MariaDB, Mealie, Vaultwarden, Homepage, UpSnap, Diun, a read-only Docker socket proxy, Caddy; Tailscale subnet router |
+| **CT 101 Jellyfin** | Media server with Intel Quick Sync (iGPU passed into an unprivileged LXC) |
+| **CT 104 AdGuard Home** | Network-wide DNS filtering; split-horizon names for the lab |
+| **CT 105 Monitor** | Uptime Kuma checks and ntfy push alerts to my phone |
+| **CT 106 Family gateway** | [Second Caddy](family-gateway/) serving only the apps shared with family and guests |
 
 ## Highlights
 
