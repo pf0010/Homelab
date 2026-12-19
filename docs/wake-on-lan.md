@@ -30,4 +30,3 @@ command="sudo /usr/bin/systemctl poweroff",restrict ssh-ed25519 AAAA... upsnap
 ## Still to do
 
 - Password logins off on the desktop's `sshd` (a drop-in that sorts before Fedora's `50-redhat.conf`), keys only.
-- Check from outside the network over IPv6 that port 22 isn't reachable.
