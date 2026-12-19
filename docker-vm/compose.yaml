@@ -1,0 +1,248 @@
+# Docker VM (VM 100, 192.168.1.20) — the whole app stack in one compose file.
+#
+# Where things live (see prepare-folders.sh, which creates all of this):
+#   /opt/stacks/homelab/   this file + .env (Dockge manages stacks from /opt/stacks)
+#   /opt/appdata/<app>/    each app's settings and databases, on the VM's own disk,
+#                          so the nightly Proxmox backup of VM 100 includes them
+#   /data/                 TrueNAS tank/data over NFS (mount it in /etc/fstab first)
+#
+# Not in this file, on purpose:
+#   - Jellyfin            runs in its own LXC (CT 101), sharing the iGPU
+#   - AdGuard, Uptime Kuma, ntfy   run in their own LXCs (CT 104, CT 105)
+#   - Tailscale           installed directly on the VM (subnet router)
+#   - Dockge              installed from its own compose file; it then manages this one
+#
+# Every app runs as UID/GID 1000, the owner of /data on TrueNAS.
+# Secrets come from .env and homepage.env (copy the .example files and fill them in).
+#
+# Web UIs (all at http://192.168.1.20:<port>, at home or over Tailscale):
+#   Calibre-Web Automated 8083 · Audiobookshelf 13378 · Navidrome 4533 · RomM 8070
+#   Mealie 9925 · UpSnap 8090
+#   Vaultwarden 8222 and Homepage 3000: localhost only, reached through Caddy
+#
+# HTTPS names (once LAB_DOMAIN is set up, see caddy/Caddyfile):
+#   https://<app>.<LAB_DOMAIN>, e.g. https://navidrome.home.example.com, through Caddy on 80/443
+
+services:
+
+  # ---------------------------------------------------------------- books and audio
+  # Ebook library. Its library and ingest folder are on TrueNAS over NFS, so it
+  # needs network-share mode (no SQLite write-ahead log, polling instead of inotify).
+  calibre-web-automated:
+    image: crocodilestick/calibre-web-automated:latest
+    container_name: calibre-web-automated
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      TZ: ${TZ}
+      NETWORK_SHARE_MODE: "true"
+    ports:
+      - "8083:8083"
+    volumes:
+      - /opt/appdata/calibre-web-automated:/config
+      - /data/cwa-ingest:/cwa-book-ingest            # drop ebooks here; CWA imports and empties it
+      - /data/media/calibre-library:/calibre-library # CWA's own Calibre library
+    restart: unless-stopped
+
+  # Doesn't use PUID/PGID; the user is set directly instead.
+  audiobookshelf:
+    image: ghcr.io/advplyr/audiobookshelf:latest
+    container_name: audiobookshelf
+    user: "1000:1000"
+    environment:
+      TZ: ${TZ}
+    ports:
+      - "13378:80"
+    volumes:
+      - /opt/appdata/audiobookshelf/config:/config      # must be on a local disk
+      - /opt/appdata/audiobookshelf/metadata:/metadata
+      - /data/media/audiobooks:/audiobooks
+      - /data/media/podcasts:/podcasts
+    restart: unless-stopped
+
+  navidrome:
+    image: deluan/navidrome:latest
+    container_name: navidrome
+    user: "1000:1000"
+    environment:
+      TZ: ${TZ}
+      ND_SCANNER_SCHEDULE: "@every 1h"   # file watching can miss changes over NFS
+      ND_LOGLEVEL: info
+    ports:
+      - "4533:4533"
+    volumes:
+      - /opt/appdata/navidrome:/data
+      - /data/media/music:/music:ro
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------- passwords
+  # Bitwarden apps need HTTPS: Vaultwarden is served only through Caddy at
+  # https://vault.<LAB_DOMAIN> (planned: its own VM, see docs/roadmap.md).
+  vaultwarden:
+    image: vaultwarden/server:latest
+    container_name: vaultwarden
+    environment:
+      TZ: ${TZ}
+      DOMAIN: ${VAULTWARDEN_DOMAIN}
+      SIGNUPS_ALLOWED: ${VAULTWARDEN_SIGNUPS_ALLOWED}   # true for your first account, then false
+    ports:
+      # localhost only: reached through Caddy (vault.<LAB_DOMAIN>) or `tailscale serve`,
+      # so the vault is never served over plain HTTP on the LAN. No ADMIN_TOKEN = admin page off.
+      - "127.0.0.1:8222:80"
+    volumes:
+      - /opt/appdata/vaultwarden:/data
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------- recipes
+  # Mealie: recipes, meal plans and shopping lists, shared with family and guests
+  # through the family gateway (https://recipes.<LAB_DOMAIN>).
+  # First login: changeme@example.com / MyPassword; change both at once.
+  mealie:
+    image: ghcr.io/mealie-recipes/mealie:latest
+    container_name: mealie
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      TZ: ${TZ}
+      ALLOW_SIGNUP: "false"                  # add people by invitation link instead
+      BASE_URL: https://recipes.${LAB_DOMAIN}
+      MAX_WORKERS: "1"                       # keeps RAM low on this box
+      WEB_CONCURRENCY: "1"
+    ports:
+      - "9925:9000"
+    volumes:
+      - /opt/appdata/mealie:/app/data        # SQLite database + images, on local disk
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------- HTTPS names
+  # Caddy, built with the Cloudflare DNS module, gives every web UI a name like
+  # https://navidrome.home.example.com with a real certificate. Needs LAB_DOMAIN and
+  # CF_API_TOKEN in .env, and AdGuard Home's DNS rewrite *.LAB_DOMAIN → 192.168.1.20.
+  # The names and addresses are in /opt/appdata/caddy/conf/Caddyfile.
+  caddy:
+    image: ghcr.io/caddybuilds/caddy-cloudflare:latest
+    container_name: caddy
+    environment:
+      LAB_DOMAIN: ${LAB_DOMAIN}
+      CF_API_TOKEN: ${CF_API_TOKEN}
+      HOMEPAGE_USER: ${HOMEPAGE_USER}
+      HOMEPAGE_PASSWORD_HASH: ${HOMEPAGE_PASSWORD_HASH}
+    ports:
+      - "80:80"              # only redirects to HTTPS
+      - "443:443"
+      - "443:443/udp"        # HTTP/3
+    volumes:
+      - /opt/appdata/caddy/conf:/etc/caddy:ro
+      - /opt/appdata/caddy/data:/data      # certificates
+      - /opt/appdata/caddy/config:/config
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------- retro games
+  romm:
+    image: rommapp/romm:latest
+    container_name: romm
+    depends_on:
+      romm-db:
+        condition: service_healthy
+    environment:
+      DB_HOST: romm-db
+      DB_NAME: romm
+      DB_USER: romm-user
+      DB_PASSWD: ${ROMM_DB_PASSWORD}
+      ROMM_AUTH_SECRET_KEY: ${ROMM_AUTH_SECRET_KEY}
+      SCREENSCRAPER_USER: ${SCREENSCRAPER_USER}
+      SCREENSCRAPER_PASSWORD: ${SCREENSCRAPER_PASSWORD}
+      IGDB_CLIENT_ID: ${IGDB_CLIENT_ID}
+      IGDB_CLIENT_SECRET: ${IGDB_CLIENT_SECRET}
+    ports:
+      - "8070:8080"
+    volumes:
+      - /opt/appdata/romm/resources:/romm/resources
+      - /opt/appdata/romm/redis-data:/redis-data
+      - /opt/appdata/romm/config:/romm/config
+      - /data/games/library:/romm/library   # games go in /data/games/library/roms/<platform>/
+      - /data/games/assets:/romm/assets     # saves and states
+    restart: unless-stopped
+
+  romm-db:
+    image: mariadb:latest
+    container_name: romm-db
+    environment:
+      MARIADB_ROOT_PASSWORD: ${ROMM_DB_ROOT_PASSWORD}
+      MARIADB_DATABASE: romm
+      MARIADB_USER: romm-user
+      MARIADB_PASSWORD: ${ROMM_DB_PASSWORD}
+    volumes:
+      - /opt/appdata/romm/mysql:/var/lib/mysql   # local disk: databases don't belong on NFS
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      start_period: 30s
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------- tools
+  # Read-only window onto Docker for Homepage and Diun, so neither gets the
+  # Docker socket itself (which would mean full control of Docker).
+  dockerproxy:
+    image: ghcr.io/tecnativa/docker-socket-proxy:latest
+    container_name: dockerproxy
+    environment:
+      CONTAINERS: "1"
+      IMAGES: "1"
+      POST: "0"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    restart: unless-stopped
+    # no ports: only reachable by other containers in this stack
+
+  homepage:
+    image: ghcr.io/gethomepage/homepage:latest
+    container_name: homepage
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      HOMEPAGE_ALLOWED_HOSTS: ${HOMEPAGE_ALLOWED_HOSTS}
+    env_file:
+      - homepage.env         # only Homepage's API keys (HOMEPAGE_VAR_*), not the rest of .env
+    ports:
+      # Homepage has no login. Only localhost (SSH tunnel) and Caddy reach it;
+      # Caddy asks for a password first (homepage.<LAB_DOMAIN>).
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - /opt/appdata/homepage:/app/config
+    restart: unless-stopped
+
+  # Wake-on-LAN. Needs the host network so magic packets reach the LAN.
+  upsnap:
+    image: ghcr.io/seriousm4x/upsnap:5
+    container_name: upsnap
+    network_mode: host
+    environment:
+      TZ: ${TZ}
+      UPSNAP_HTTP_LISTEN: 0.0.0.0:8090
+    volumes:
+      - /opt/appdata/upsnap:/app/pb_data
+    restart: unless-stopped
+
+  # Checks every 6 hours whether any image above has a newer version,
+  # and sends the list to ntfy on the monitor container (CT 105).
+  diun:
+    image: crazymax/diun:latest
+    container_name: diun
+    command: serve
+    environment:
+      TZ: ${TZ}
+      DIUN_WATCH_SCHEDULE: "0 */6 * * *"
+      DIUN_PROVIDERS_DOCKER: "true"
+      DIUN_PROVIDERS_DOCKER_ENDPOINT: tcp://dockerproxy:2375
+      DIUN_PROVIDERS_DOCKER_WATCHBYDEFAULT: "true"
+      DIUN_NOTIF_NTFY_ENDPOINT: http://192.168.1.25
+      DIUN_NOTIF_NTFY_TOPIC: homelab-updates
+      DIUN_NOTIF_NTFY_TOKEN: ${NTFY_TOKEN}      # ntfy requires a login (see README, Logins)
+    volumes:
+      - /opt/appdata/diun:/data
+    depends_on:
+      - dockerproxy
+    restart: unless-stopped

@@ -1,0 +1,33 @@
+// Tailscale access policy for the homelab.
+// Paste into the admin console → Access controls, replacing the default policy,
+// BEFORE inviting anyone (the default lets every user reach everything).
+//
+// Replace you@example.com with your own login, and list family logins in group:family.
+// Then use "Preview rules" in the admin console to check one family member.
+//
+// Why family only get one address: Tailscale's rules work on addresses and ports.
+// The main Caddy (192.168.1.20:443) serves every app, so it can't be opened to family
+// without opening everything. The family gateway (CT 106, .27) serves only the shared
+// apps. See docs/decisions/0004-family-gateway.md.
+{
+	"groups": {
+		"group:family": [
+			// "relative@example.com",
+		],
+	},
+
+	"grants": [
+		// Owner: every device on the tailnet and the whole home network through the subnet router.
+		{"src": ["you@example.com"], "dst": ["*", "192.168.1.0/24"], "ip": ["*"]},
+
+		// Family: the family gateway only. Port 80 just redirects to HTTPS.
+		{"src": ["group:family"], "dst": ["192.168.1.27"], "ip": ["tcp:443", "tcp:80"]},
+
+		// Family: AdGuard Home for DNS. The tailnet's DNS server is 192.168.1.24, so without
+		// this their names (and their whole internet) stop working while Tailscale is on.
+		{"src": ["group:family"], "dst": ["192.168.1.24"], "ip": ["udp:53", "tcp:53"]},
+
+		// Optional fallback for a family TV app that can't use the name: Jellyfin by IP.
+		// {"src": ["group:family"], "dst": ["192.168.1.21"], "ip": ["tcp:8096"]},
+	],
+}

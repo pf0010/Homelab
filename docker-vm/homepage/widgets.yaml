@@ -1,0 +1,10 @@
+# Info widgets along the top of the page.
+- resources:
+    label: Docker VM
+    cpu: true
+    memory: true
+- datetime:
+    text_size: md
+    format:
+      timeStyle: short
+      dateStyle: short

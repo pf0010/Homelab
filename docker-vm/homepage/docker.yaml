@@ -1,0 +1,4 @@
+# Homepage reads container status through the read-only proxy, never the Docker socket itself.
+my-docker:
+  host: dockerproxy
+  port: 2375

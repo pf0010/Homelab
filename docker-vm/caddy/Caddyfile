@@ -1,0 +1,70 @@
+# Caddy: HTTPS names for the homelab's web UIs, e.g. https://vault.home.example.com
+#
+# LAB_DOMAIN and CF_API_TOKEN come from the stack's .env.
+# Certificates: one wildcard (*.LAB_DOMAIN) from Let's Encrypt, proven through
+# Cloudflare DNS, so no port is ever opened on the router.
+# Names: AdGuard Home (CT 104) answers *.LAB_DOMAIN with 192.168.1.20
+# (Filters → DNS rewrites). Nothing about these names is in public DNS, and only
+# the wildcard shows up in certificate-transparency logs, not each app's name.
+#
+# To add an app: one more "import app <name> <address>" line, then
+#   docker compose restart caddy      (or: docker exec caddy caddy reload --config /etc/caddy/Caddyfile)
+# Apps in this compose file are reached by container name; others by IP.
+
+(app) {
+	@{args[0]} host {args[0]}.{$LAB_DOMAIN}
+	handle @{args[0]} {
+		reverse_proxy {args[1]}
+	}
+}
+
+*.{$LAB_DOMAIN} {
+	tls {
+		dns cloudflare {env.CF_API_TOKEN}
+		# check the challenge record at Cloudflare's resolver, not AdGuard Home
+		# (AdGuard's wildcard rewrite would hide the TXT record)
+		resolvers 1.1.1.1
+	}
+
+	# --- shared apps
+	# start, jellyfin, books, audiobooks, navidrome, romm and recipes live on the
+	# family gateway (CT 106, .27):
+	# AdGuard Home (and the Flint 2, for the guest Wi-Fi) point those names there.
+	# See family-gateway/Caddyfile.
+
+	# --- tools
+	import app vault       vaultwarden:80
+	# Homepage has no login of its own: Caddy asks for one (HOMEPAGE_USER and
+	# HOMEPAGE_PASSWORD_HASH in .env). Its port is published to localhost only.
+	@homepage host homepage.{$LAB_DOMAIN}
+	handle @homepage {
+		basic_auth {
+			{$HOMEPAGE_USER} {$HOMEPAGE_PASSWORD_HASH}
+		}
+		reverse_proxy homepage:3000
+	}
+	import app upsnap      192.168.1.20:8090
+	import app dockge      192.168.1.20:5001
+
+	# --- other guests
+	import app truenas     192.168.1.22:80
+	import app adguard     192.168.1.24:80
+	import app uptime      192.168.1.25:3001
+	import app ntfy        192.168.1.25:80
+	import app router      192.168.1.1:80
+
+	# Proxmox uses its own self-signed HTTPS certificate on 8006
+	@pve host pve.{$LAB_DOMAIN}
+	handle @pve {
+		reverse_proxy https://192.168.1.10:8006 {
+			transport http {
+				tls_insecure_skip_verify
+			}
+		}
+	}
+
+	# any other name: close the connection
+	handle {
+		abort
+	}
+}

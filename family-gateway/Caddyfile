@@ -1,0 +1,69 @@
+# Family gateway (CT 106, 192.168.1.27): the only HTTPS names family and guests can reach.
+#
+# Lives at /etc/caddy/Caddyfile in CT 106. LAB_DOMAIN and CF_API_TOKEN come from
+# /etc/caddy/caddy.env (see family-gateway/install.sh).
+#
+# AdGuard Home sends start, jellyfin, books, audiobooks, navidrome, romm and
+# recipes .<LAB_DOMAIN> here (exact rewrites win over the *.<LAB_DOMAIN> → .20 catch-all); the Flint 2 does the same
+# for the guest Wi-Fi. Tailscale's rules (family) and the Flint 2's firewall (guest
+# Wi-Fi) allow only this address on 80/443, so nothing else is open to them.
+# Add a name here only for an app you want family and guests to use. Admin tools
+# (Proxmox, TrueNAS, Dockge, Homepage, Vaultwarden's admin side) never go here.
+
+# Each app keeps its own login: give every person their own account, without admin,
+# upload or delete rights.
+
+*.{$LAB_DOMAIN} {
+	tls {
+		dns cloudflare {env.CF_API_TOKEN}
+		# check the challenge record at Cloudflare's resolver, not AdGuard Home
+		resolvers 1.1.1.1
+	}
+
+	# Guest start page: links to everything below, SyncPlay how-to, Wi-Fi QR code
+	@start host start.{$LAB_DOMAIN}
+	handle @start {
+		root * /srv/start
+		file_server
+	}
+
+	@jellyfin host jellyfin.{$LAB_DOMAIN}
+	handle @jellyfin {
+		reverse_proxy 192.168.1.21:8096
+	}
+
+	# Calibre-Web Automated (ebooks)
+	@books host books.{$LAB_DOMAIN}
+	handle @books {
+		reverse_proxy 192.168.1.20:8083
+	}
+
+	# Audiobookshelf
+	@audiobooks host audiobooks.{$LAB_DOMAIN}
+	handle @audiobooks {
+		reverse_proxy 192.168.1.20:13378
+	}
+
+	# Navidrome (music): non-admin users
+	@navidrome host navidrome.{$LAB_DOMAIN}
+	handle @navidrome {
+		reverse_proxy 192.168.1.20:4533
+	}
+
+	# RomM (retro games): give family and guests the Viewer role
+	@romm host romm.{$LAB_DOMAIN}
+	handle @romm {
+		reverse_proxy 192.168.1.20:8070
+	}
+
+	# Mealie (recipes, meal plans, shopping lists): sign-ups off, invite people
+	@recipes host recipes.{$LAB_DOMAIN}
+	handle @recipes {
+		reverse_proxy 192.168.1.20:9925
+	}
+
+	# any other name: close the connection
+	handle {
+		abort
+	}
+}

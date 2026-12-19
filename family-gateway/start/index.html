@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Welcome</title>
+<style>
+/* Guest start page, served by the family gateway (CT 106) at https://start.<domain>.
+   Links are built from this page's own address, so nothing here names the domain.
+   wifi.svg (made by make-wifi-qr.sh) shows the guest Wi-Fi QR code if it exists. */
+:root{color-scheme:light dark;
+  --bg:light-dark(#f6f3ee,#13161b);--card:light-dark(#ffffff,#1c2128);--ink:light-dark(#1d1f23,#e9ecef);
+  --mute:light-dark(#5d636c,#9aa3ad);--line:light-dark(#e4ded4,#2b323b);--accent:light-dark(#b4532a,#f0a070)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:980px;margin:0 auto;padding:clamp(20px,4vw,48px) max(4vw,16px)}
+h1{font-size:clamp(30px,5vw,44px);line-height:1.05;margin:0 0 8px;text-wrap:balance}
+.lede{color:var(--mute);margin:0 0 28px;max-width:60ch}
+h2{font-size:20px;margin:36px 0 12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:12px}
+a.app{display:flex;gap:14px;align-items:flex-start;padding:16px;border-radius:14px;background:var(--card);
+  border:1px solid var(--line);color:inherit;text-decoration:none;min-height:96px}
+a.app:hover,a.app:focus-visible{border-color:var(--accent);outline:none}
+.ico{flex:none;width:44px;height:44px;border-radius:12px;display:grid;place-items:center;font-size:22px;font-weight:700;color:#fff}
+.app b{display:block;font-size:17px}
+.app span{display:block;color:var(--mute);font-size:14px;margin-top:2px}
+.app small{display:block;color:var(--accent);font-size:13px;margin-top:6px;overflow-wrap:anywhere}
+.two{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:16px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px}
+.box ol,.box ul{margin:8px 0 0;padding-left:20px}
+.box li{margin:4px 0}
+#wifi img{width:100%;max-width:220px;background:#fff;padding:10px;border-radius:10px;display:block}
+footer{color:var(--mute);font-size:14px;margin-top:40px}
+@media(max-width:700px){.two{grid-template-columns:minmax(0,1fr)}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+  <h1>Welcome! Here's what you can use</h1>
+  <p class="lede">Movies, shows, books, music, games and recipes from this home's server. Each one has its own sign-in: ask your host for an account.</p>
+
+  <div class="grid" id="apps"></div>
+
+  <h2>Good to know</h2>
+  <div class="two">
+    <div class="box">
+      <b>Watch together (SyncPlay)</b>
+      <ol>
+        <li>Open Jellyfin and start nothing yet.</li>
+        <li>Tap the <b>group icon</b> at the top and choose <b>New group</b>. Everyone else taps the same icon and joins it.</li>
+        <li>Start the movie. Pause, play and skipping stay in sync for everyone, on any device.</li>
+      </ol>
+      <p style="color:var(--mute);font-size:14px;margin:10px 0 0">Works in the browser and in the official Jellyfin app. Some other apps don't have it yet.</p>
+    </div>
+    <div class="box" id="wifi" hidden>
+      <b>Guest Wi-Fi</b>
+      <p style="color:var(--mute);font-size:14px;margin:4px 0 10px">Point your phone's camera at the code to join.</p>
+      <img src="wifi.svg" alt="QR code for the guest Wi-Fi" onload="this.parentElement.hidden=false">
+    </div>
+  </div>
+
+  <h2>Apps for your phone</h2>
+  <div class="box">
+    <ul>
+      <li><b>Movies and shows:</b> the Jellyfin app, or Streamyfin. Server address: <span class="host" data-sub="jellyfin"></span></li>
+      <li><b>Audiobooks:</b> the Audiobookshelf app. Server address: <span class="host" data-sub="audiobooks"></span></li>
+      <li><b>Music:</b> any Subsonic app, such as Amperfy or Substreamer on iPhone. Server address: <span class="host" data-sub="navidrome"></span></li>
+      <li>Everything else works in the browser.</li>
+    </ul>
+  </div>
+
+  <footer>Only these apps are shared. Please don't share your sign-ins with others.</footer>
+</main>
+<script>
+{
+  // "start.example.com" -> "example.com"; works on any domain
+  const base = location.hostname.replace(/^start\./, '');
+  const url = sub => `https://${sub}.${base}`;
+  const apps = [
+    ['jellyfin',   'Movies & shows', 'Watch anything in the library',          '▶', '#7b5cd6'],
+    ['books',      'Books',          'Read ebooks in the browser or download', '❖', '#2f8f6a'],
+    ['audiobooks', 'Audiobooks',     'Listen, and pick up where you left off', '♫', '#c2762b'],
+    ['navidrome',  'Music',          'Stream the music library',               '♪', '#2a9bb0'],
+    ['romm',       'Retro games',    'Play classic games in the browser',      '◆', '#c04b5a'],
+    ['recipes',    'Recipes',        'Recipes, meal plans and shopping lists', '✎', '#8a7a2a'],
+  ];
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  document.getElementById('apps').innerHTML = apps.map(([sub, name, desc, icon, color]) =>
+    `<a class="app" href="${esc(url(sub))}"><div class="ico" style="background:${color}">${icon}</div>` +
+    `<div><b>${esc(name)}</b><span>${esc(desc)}</span><small>${esc(sub + '.' + base)}</small></div></a>`
+  ).join('');
+  for (const el of document.querySelectorAll('.host')) el.textContent = url(el.dataset.sub);
+}
+</script>
+</body>
+</html>

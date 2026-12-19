@@ -1,0 +1,101 @@
+# Homepage services. Copy this folder's files to /opt/appdata/homepage/.
+# Widgets read their keys from homepage.env ({{HOMEPAGE_VAR_...}}).
+# "server: my-docker" + "container:" shows whether that container is running (via dockerproxy).
+# Apps in this stack are reached by container name; everything else by IP.
+
+- Media:
+    - Jellyfin:
+        icon: jellyfin.svg
+        href: http://192.168.1.21:8096
+        description: Movies and TV (CT 101)
+        widget:
+          type: jellyfin
+          url: http://192.168.1.21:8096
+          key: "{{HOMEPAGE_VAR_JELLYFIN_KEY}}"
+          enableBlocks: true
+    - Navidrome:
+        icon: navidrome.svg
+        href: http://192.168.1.20:4533
+        description: Music
+        server: my-docker
+        container: navidrome
+    - Audiobookshelf:
+        icon: audiobookshelf.svg
+        href: http://192.168.1.20:13378
+        description: Audiobooks and podcasts
+        server: my-docker
+        container: audiobookshelf
+    - Calibre-Web Automated:
+        icon: calibre-web.svg
+        href: http://192.168.1.20:8083
+        description: Ebooks
+        server: my-docker
+        container: calibre-web-automated
+    - RomM:
+        icon: romm.svg
+        href: http://192.168.1.20:8070
+        description: Retro games
+        server: my-docker
+        container: romm
+    - Mealie:
+        icon: mealie.svg
+        href: http://192.168.1.20:9925
+        description: Recipes
+        server: my-docker
+        container: mealie
+
+- Infrastructure:
+    - Proxmox:
+        icon: proxmox.svg
+        href: https://192.168.1.10:8006
+        description: Hypervisor
+        widget:
+          type: proxmox
+          url: https://192.168.1.10:8006
+          username: "{{HOMEPAGE_VAR_PROXMOX_TOKEN_ID}}"
+          password: "{{HOMEPAGE_VAR_PROXMOX_TOKEN_SECRET}}"
+    - TrueNAS:
+        icon: truenas.svg
+        href: http://192.168.1.22
+        description: Storage (VM 102)
+        widget:
+          type: truenas
+          url: http://192.168.1.22
+          key: "{{HOMEPAGE_VAR_TRUENAS_KEY}}"
+    - AdGuard Home:
+        icon: adguard-home.svg
+        href: http://192.168.1.24
+        description: DNS filter (CT 104)
+        widget:
+          type: adguard
+          url: http://192.168.1.24
+          username: "{{HOMEPAGE_VAR_ADGUARD_USER}}"
+          password: "{{HOMEPAGE_VAR_ADGUARD_PASS}}"
+    - Uptime Kuma:
+        icon: uptime-kuma.svg
+        href: http://192.168.1.25:3001
+        description: Service checks (CT 105)
+        # For a widget, create a status page in Uptime Kuma, then add:
+        # widget: { type: uptimekuma, url: http://192.168.1.25:3001, slug: <status-page-slug> }
+    - ntfy:
+        icon: ntfy.svg
+        href: http://192.168.1.25
+        description: Alerts (CT 105)
+
+- Tools:
+    - Vaultwarden:
+        icon: vaultwarden.svg
+        href: https://vault.home.example.com   # its name through Caddy
+        description: Passwords
+        server: my-docker
+        container: vaultwarden
+    - UpSnap:
+        icon: upsnap.svg
+        href: http://192.168.1.20:8090
+        description: Wake the desktop
+        server: my-docker
+        container: upsnap
+    - Dockge:
+        icon: dockge.svg
+        href: http://192.168.1.20:5001
+        description: Manage the Docker stacks
